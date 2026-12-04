@@ -213,7 +213,7 @@ func (s *MessagesService) Get(params *MessageSearchParams, criteria *SearchCrite
 // matching message is found before the timeout elapses, unless ErrorOnTimeout is set to false.
 func (s *MessagesService) Search(params *MessageSearchParams, criteria *SearchCriteria) (*MessageListResult, error) {
 	pollCount := 0
-	startTime := time.Now()
+	startTime := s.client.now()
 
 	u := buildPagePath(
 		"api/messages/search?server="+params.Server,
@@ -249,7 +249,8 @@ func (s *MessagesService) Search(params *MessageSearchParams, criteria *SearchCr
 		pollCount++
 
 		// Stop if timeout will be exceeded
-		if time.Since(startTime)+delay > time.Duration(params.Timeout)*time.Second {
+		elapsed := s.client.now().Sub(startTime).Truncate(time.Millisecond)
+		if delay > time.Duration(params.Timeout)*time.Second-elapsed {
 			if *params.ErrorOnTimeout == false {
 				return result.(*MessageListResult), nil
 			}
@@ -262,7 +263,7 @@ func (s *MessagesService) Search(params *MessageSearchParams, criteria *SearchCr
 			return nil, err
 		}
 
-		time.Sleep(delay)
+		s.client.sleep(delay)
 	}
 }
 

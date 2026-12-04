@@ -33,7 +33,7 @@ func (s *FilesService) GetEmail(id string) ([]byte, error) {
 func (s *FilesService) GetPreview(id string) ([]byte, error) {
 	timeout := 120 * time.Second
 	pollCount := 0
-	startTime := time.Now()
+	startTime := s.client.now()
 
 	for {
 		result, delayHeader, err := s.client.executeRequestWithDelayHeader(nil, "GET", "api/files/screenshots/"+id, nil, 200)
@@ -65,7 +65,8 @@ func (s *FilesService) GetPreview(id string) ([]byte, error) {
 		pollCount++
 
 		// Stop if timeout will be exceeded
-		if time.Since(startTime)+delay > timeout {
+		elapsed := s.client.now().Sub(startTime).Truncate(time.Millisecond)
+		if delay > timeout-elapsed {
 			err := &mailosaurError{
 				Message:   "An email preview was not generated in time. The email client may not be available, or the preview ID [" + id + "] may be incorrect.",
 				ErrorType: "preview_timeout",
@@ -73,6 +74,6 @@ func (s *FilesService) GetPreview(id string) ([]byte, error) {
 			return nil, err
 		}
 
-		time.Sleep(delay)
+		s.client.sleep(delay)
 	}
 }
