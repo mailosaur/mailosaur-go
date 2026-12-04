@@ -175,7 +175,7 @@ func (c *MailosaurClient) executeRequestWithDelayHeader(result interface{}, meth
 			err.ErrorType = "api_error"
 		}
 
-		return result, "", err
+		return result, resp.Header.Get("x-ms-delay"), err
 	}
 
 	// If no result type is being marshalled, just return the bytes
