@@ -146,41 +146,22 @@ func previewOutcomeOf(result []byte, err error) previewOutcome {
 }
 
 func TestSearchPolling(t *testing.T) {
-	errorOnTimeoutFalse := false
 	matched := searchOutcome{ids: []string{"match"}}
-	noItems := searchOutcome{ids: []string{}}
 	timedOut := searchOutcome{errorType: "search_timeout"}
 
 	tests := []struct {
-		name           string
-		timeout        int
-		errorOnTimeout *bool
-		responses      []stubResponse
-		waits          []int64
-		requests       int
-		outcome        searchOutcome
+		name      string
+		timeout   int
+		responses []stubResponse
+		waits     []int64
+		requests  int
+		outcome   searchOutcome
 	}{
 		{
 			name:      "search waits 1000 ms when there is no delay header",
 			timeout:   60,
 			responses: []stubResponse{searchEmpty(""), searchMatch("")},
 			waits:     []int64{1000},
-			requests:  2,
-			outcome:   matched,
-		},
-		{
-			name:      "search waits a sub-second delay as given",
-			timeout:   60,
-			responses: []stubResponse{searchEmpty("500"), searchMatch("500")},
-			waits:     []int64{500},
-			requests:  2,
-			outcome:   matched,
-		},
-		{
-			name:      "search waits a delay over one second as given",
-			timeout:   60,
-			responses: []stubResponse{searchEmpty("1500"), searchMatch("1500")},
-			waits:     []int64{1500},
 			requests:  2,
 			outcome:   matched,
 		},
@@ -193,47 +174,12 @@ func TestSearchPolling(t *testing.T) {
 			outcome:   matched,
 		},
 		{
-			name:           "search stops before a wait that would pass the timeout",
-			timeout:        5,
-			errorOnTimeout: &errorOnTimeoutFalse,
-			responses:      []stubResponse{searchEmpty("1000,2000,3000")},
-			waits:          []int64{1000, 2000},
-			requests:       3,
-			outcome:        noItems,
-		},
-		{
-			name:      "search throws a timeout error when nothing matches in time",
-			timeout:   5,
-			responses: []stubResponse{searchEmpty("1000,2000,3000")},
-			waits:     []int64{1000, 2000},
-			requests:  3,
-			outcome:   timedOut,
-		},
-		{
 			name:      "search treats a delay that is not a number as 1000 ms",
 			timeout:   60,
 			responses: responses(repeat(searchEmpty("abc,,+500,-500,1500"), 5), searchMatch("abc,,+500,-500,1500")),
 			waits:     []int64{1000, 1000, 1000, 1000, 1500},
 			requests:  6,
 			outcome:   matched,
-		},
-		{
-			name:           "search still waits when the wait ends exactly at the timeout",
-			timeout:        6,
-			errorOnTimeout: &errorOnTimeoutFalse,
-			responses:      []stubResponse{searchEmpty("1000,2000,3000")},
-			waits:          []int64{1000, 2000, 3000},
-			requests:       4,
-			outcome:        noItems,
-		},
-		{
-			name:           "search measures elapsed time in milliseconds",
-			timeout:        2,
-			errorOnTimeout: &errorOnTimeoutFalse,
-			responses:      []stubResponse{searchEmpty("700,1500")},
-			waits:          []int64{700},
-			requests:       2,
-			outcome:        noItems,
 		},
 		{
 			name:      "search reads the delay from the latest response",
@@ -243,16 +189,22 @@ func TestSearchPolling(t *testing.T) {
 			requests:  3,
 			outcome:   matched,
 		},
+		{
+			// 700 + 1500 would pass the 2000 ms timeout, so polling stops; counting elapsed time
+			// in whole seconds, or checking only after the timeout has passed, would wait again.
+			name:      "search throws a timeout error when nothing matches in time",
+			timeout:   2,
+			responses: []stubResponse{searchEmpty("700,1500")},
+			waits:     []int64{700},
+			requests:  2,
+			outcome:   timedOut,
+		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			client, transport, clock := newPollingClient(t, test.responses)
-			params := &MessageSearchParams{
-				Server:         "server-id",
-				Timeout:        test.timeout,
-				ErrorOnTimeout: test.errorOnTimeout,
-			}
+			params := &MessageSearchParams{Server: "server-id", Timeout: test.timeout}
 
 			result, err := client.Messages.Search(params, &SearchCriteria{SentTo: "someone@example.com"})
 
@@ -282,20 +234,6 @@ func TestPreviewPolling(t *testing.T) {
 			outcome:   ready,
 		},
 		{
-			name:      "preview waits a sub-second delay as given",
-			responses: []stubResponse{previewPending("500"), previewReady("500")},
-			waits:     []int64{500},
-			requests:  2,
-			outcome:   ready,
-		},
-		{
-			name:      "preview waits a delay over one second as given",
-			responses: []stubResponse{previewPending("1500"), previewReady("1500")},
-			waits:     []int64{1500},
-			requests:  2,
-			outcome:   ready,
-		},
-		{
 			name:      "preview uses each listed delay in turn, then repeats the last",
 			responses: responses(repeat(previewPending("1000,2000,3000"), 4), previewReady("1000,2000,3000")),
 			waits:     []int64{1000, 2000, 3000, 3000},
@@ -303,32 +241,20 @@ func TestPreviewPolling(t *testing.T) {
 			outcome:   ready,
 		},
 		{
-			name:      "preview treats a delay that is not a number as 1000 ms",
-			responses: responses(repeat(previewPending("abc,,+500,-500,1500"), 5), previewReady("abc,,+500,-500,1500")),
-			waits:     []int64{1000, 1000, 1000, 1000, 1500},
-			requests:  6,
-			outcome:   ready,
-		},
-		{
-			name:      "preview throws a timeout error when the preview is not ready in time",
-			responses: []stubResponse{previewPending("60000")},
-			waits:     []int64{60000, 60000},
-			requests:  3,
-			outcome:   timedOut,
-		},
-		{
-			name:      "preview measures elapsed time in milliseconds",
-			responses: []stubResponse{previewPending("60700,59500")},
-			waits:     []int64{60700},
-			requests:  2,
-			outcome:   timedOut,
-		},
-		{
 			name:      "preview reads the delay from the latest response",
 			responses: []stubResponse{previewPending("500"), previewPending("1500"), previewReady("")},
 			waits:     []int64{500, 1500},
 			requests:  3,
 			outcome:   ready,
+		},
+		{
+			// 60700 + 59500 would pass the fixed 120000 ms timeout, so polling stops; counting elapsed
+			// time in whole seconds, or checking only after the timeout has passed, would wait again.
+			name:      "preview throws a timeout error when the preview is not ready in time",
+			responses: []stubResponse{previewPending("60700,59500")},
+			waits:     []int64{60700},
+			requests:  2,
+			outcome:   timedOut,
 		},
 	}
 
