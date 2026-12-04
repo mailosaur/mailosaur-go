@@ -1,8 +1,6 @@
 package mailosaur
 
 import (
-	"strconv"
-	"strings"
 	"time"
 )
 
@@ -33,7 +31,7 @@ func (s *FilesService) GetEmail(id string) ([]byte, error) {
 // the preview screenshot image. It returns a mailosaurError with error type preview_timeout
 // if the preview is not generated within the time limit.
 func (s *FilesService) GetPreview(id string) ([]byte, error) {
-	timeout := 120
+	timeout := 120 * time.Second
 	pollCount := 0
 	startTime := time.Now()
 
@@ -63,31 +61,11 @@ func (s *FilesService) GetPreview(id string) ([]byte, error) {
 			return nil, err
 		}
 
-		delayPattern := "1000"
-		if len(delayHeader) != 0 {
-			delayPattern = delayHeader
-		}
-		delayPatternSplit := strings.Split(delayPattern, ",")
-
-		var delayPatternValues []int
-
-		for _, v := range delayPatternSplit {
-			var n int
-			n, _ = strconv.Atoi(strings.TrimSpace(v))
-			delayPatternValues = append(delayPatternValues, n)
-		}
-
-		var delay int
-		if pollCount >= len(delayPatternValues) {
-			delay = delayPatternValues[len(delayPatternValues)-1] / 1000
-		} else {
-			delay = delayPatternValues[pollCount] / 1000
-		}
-
+		delay := pollDelay(delayHeader, pollCount)
 		pollCount++
 
 		// Stop if timeout will be exceeded
-		if time.Since(startTime).Seconds()+float64(delay) > float64(timeout) {
+		if time.Since(startTime)+delay > timeout {
 			err := &mailosaurError{
 				Message:   "An email preview was not generated in time. The email client may not be available, or the preview ID [" + id + "] may be incorrect.",
 				ErrorType: "preview_timeout",
@@ -95,6 +73,6 @@ func (s *FilesService) GetPreview(id string) ([]byte, error) {
 			return nil, err
 		}
 
-		time.Sleep(time.Duration(delay) * time.Second)
+		time.Sleep(delay)
 	}
 }

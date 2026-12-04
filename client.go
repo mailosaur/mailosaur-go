@@ -8,8 +8,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 )
+
+const minPollDelay = time.Second
 
 // MailosaurClient is the main entry point to the Mailosaur API. Construct an instance with
 // your API key (or set the MAILOSAUR_API_KEY environment variable) via New, then use the
@@ -225,4 +229,28 @@ func buildPagePath(path string, page int, itemsPerPage int, receivedAfter time.T
 	}
 
 	return path
+}
+
+// pollDelay returns how long to wait before the next poll. The x-ms-delay header is a
+// comma-separated list of milliseconds: the nth poll uses the nth value and the last value
+// repeats. The wait is never less than one second.
+func pollDelay(delayHeader string, pollCount int) time.Duration {
+	if len(delayHeader) == 0 {
+		return minPollDelay
+	}
+
+	values := strings.Split(delayHeader, ",")
+	index := pollCount
+	if index >= len(values) {
+		index = len(values) - 1
+	}
+
+	ms, _ := strconv.Atoi(strings.TrimSpace(values[index]))
+	delay := time.Duration(ms) * time.Millisecond
+
+	if delay < minPollDelay {
+		return minPollDelay
+	}
+
+	return delay
 }
