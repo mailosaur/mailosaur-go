@@ -107,6 +107,7 @@ func TestSearchNoCriteriaError(t *testing.T) {
 
 func TestSearchTimeoutErrorSuppressed(t *testing.T) {
 	f := false
+	start := time.Now()
 	result, _ := client.Messages.Search(&MessageSearchParams{
 		Server:         server,
 		Timeout:        1,
@@ -116,6 +117,7 @@ func TestSearchTimeoutErrorSuppressed(t *testing.T) {
 	})
 
 	assert.Equal(t, 0, len(result.Items))
+	assert.True(t, time.Since(start) < time.Second)
 }
 
 func TestSearchBySentFrom(t *testing.T) {
