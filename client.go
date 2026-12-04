@@ -5,11 +5,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 )
+
+const defaultPollDelay = time.Second
+
+type pollHooks struct {
+	sleep func(time.Duration)
+	now   func() time.Time
+}
 
 // MailosaurClient is the main entry point to the Mailosaur API. Construct an instance with
 // your API key (or set the MAILOSAUR_API_KEY environment variable) via New, then use the
@@ -20,6 +30,7 @@ type MailosaurClient struct {
 	apiKey     string
 	userAgent  string
 	httpClient *http.Client
+	hooks      *pollHooks
 
 	// Servers provides operations for creating and managing your Mailosaur inboxes (servers).
 	Servers *ServersService
@@ -82,6 +93,7 @@ func NewWithClient(apiKey string, httpClient *http.Client) *MailosaurClient {
 		apiKey:     apiKey,
 		httpClient: httpClient,
 		userAgent:  "mailosaur-go/2.0.0",
+		hooks:      &pollHooks{sleep: time.Sleep, now: time.Now},
 	}
 
 	c.Servers = &ServersService{client: c}
@@ -171,7 +183,7 @@ func (c *MailosaurClient) executeRequestWithDelayHeader(result interface{}, meth
 			err.ErrorType = "api_error"
 		}
 
-		return result, "", err
+		return result, resp.Header.Get("x-ms-delay"), err
 	}
 
 	// If no result type is being marshalled, just return the bytes
@@ -225,4 +237,46 @@ func buildPagePath(path string, page int, itemsPerPage int, receivedAfter time.T
 	}
 
 	return path
+}
+
+// pollDelay returns how long to wait before the next poll. The x-ms-delay header is a
+// comma-separated list of milliseconds: the nth poll uses the nth value and the last value
+// repeats. A missing header, or an entry that isn't only ASCII digits or is too large for a
+// time.Duration, means one second.
+func pollDelay(delayHeader string, pollCount int) time.Duration {
+	if len(delayHeader) == 0 {
+		return defaultPollDelay
+	}
+
+	values := strings.Split(delayHeader, ",")
+	index := pollCount
+	if index >= len(values) {
+		index = len(values) - 1
+	}
+
+	value := strings.TrimSpace(values[index])
+	if !isAsciiDigits(value) {
+		return defaultPollDelay
+	}
+
+	ms, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || ms > math.MaxInt64/int64(time.Millisecond) {
+		return defaultPollDelay
+	}
+
+	return time.Duration(ms) * time.Millisecond
+}
+
+func isAsciiDigits(value string) bool {
+	if len(value) == 0 {
+		return false
+	}
+
+	for i := 0; i < len(value); i++ {
+		if value[i] < '0' || value[i] > '9' {
+			return false
+		}
+	}
+
+	return true
 }
