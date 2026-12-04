@@ -16,6 +16,11 @@ import (
 
 const defaultPollDelay = time.Second
 
+type pollHooks struct {
+	sleep func(time.Duration)
+	now   func() time.Time
+}
+
 // MailosaurClient is the main entry point to the Mailosaur API. Construct an instance with
 // your API key (or set the MAILOSAUR_API_KEY environment variable) via New, then use the
 // operation service fields (Messages, Servers, Files, Devices, Analysis, Previews, Usage) to
@@ -25,8 +30,7 @@ type MailosaurClient struct {
 	apiKey     string
 	userAgent  string
 	httpClient *http.Client
-	sleep      func(time.Duration)
-	now        func() time.Time
+	hooks      *pollHooks
 
 	// Servers provides operations for creating and managing your Mailosaur inboxes (servers).
 	Servers *ServersService
@@ -89,8 +93,7 @@ func NewWithClient(apiKey string, httpClient *http.Client) *MailosaurClient {
 		apiKey:     apiKey,
 		httpClient: httpClient,
 		userAgent:  "mailosaur-go/2.0.0",
-		sleep:      time.Sleep,
-		now:        time.Now,
+		hooks:      &pollHooks{sleep: time.Sleep, now: time.Now},
 	}
 
 	c.Servers = &ServersService{client: c}
