@@ -27,7 +27,7 @@ func TestUnauthorized(t *testing.T) {
 func TestNotFound(t *testing.T) {
 	client := New()
 	client.baseUrl = baseUrl
-	_, err := client.Servers.Get("not_found")
+	_, err := client.Servers.Get("notfound")
 
 	assert.Error(t, err)
 	assert.Equal(t, "Not found, check input parameters.", err.Error())
